@@ -1519,9 +1519,9 @@ function chFmt(x,d){ return x==null?"–":(d?x.toFixed(d):String(Math.round(x)))
 function chDelta(a,b,d){ if(a==null||b==null) return "–"; const x=b-a; return (x>0?"+":"")+(d?x.toFixed(d):String(Math.round(x))); }
 function chEntry(id){ return chState().log.find(x=>x.id===id)||null; }
 
-function chStart4x4(){
+function chStart4x4(practice){
   const today=chIso(new Date()), it=chPlan(today).pm;
-  if(!it||it.k!=="4x4"){ toast("Today's 4x4 isn't on the plan"); return; }
+  if(!practice&&(!it||it.k!=="4x4")){ toast("Today's 4x4 isn't on the plan"); return; }
   const mm=CH_MACHINES.find(x=>x[0]===ui.chMachine);
   if(!mm){ toast("Pick the machine first"); return; }
   const ph=[{kind:"prep",phase:"Get ready",dur:5,name:mm[1],sub:"Four hard intervals"}];
@@ -1530,7 +1530,7 @@ function chStart4x4(){
     if(r<4) ph.push({kind:"rest",phase:"Recover",dur:180,name:mm[1],sub:`Next: interval ${r+1} of 4`});
   }
   ph.doneMsg="Four intervals done. Log your numbers.";
-  tStart("Norwegian 4x4 · "+mm[1],ph,()=>{ chOpenLog("pm",today); });
+  tStart((practice?"Practice 4x4 · ":"Norwegian 4x4 · ")+mm[1],ph,()=>{ if(practice){ toast("Practice done. Nothing logged."); } else { chOpenLog("pm",today); } });
 }
 
 function chOpenLog(slot,iso){
@@ -1575,6 +1575,7 @@ function vChallenge(){
   <div class="acts"><input id="ch-kg" class="soft-in" inputmode="decimal" placeholder="kg" value="${lastW?lastW.kg:""}"><button class="mini" data-a="chWeigh">Save today</button></div>
   <p class="small">${wiNote}</p>
   <p class="small">${history?esc(history):""}</p>
+  ${dn>=1-CH_ORIENT&&dn<1?`<h2 class="h2">4x4 practice</h2><div class="list"><div class="row" style="display:block;cursor:default"><p class="small">Try the timer now. Pick a machine, then start. Nothing is logged.</p><div class="acts" style="flex-wrap:wrap">${CH_MACHINES.map(([k,n])=>`<button class="mini${ui.chMachine===k?" on":""}" data-a="chMachine" data-v="${k}" aria-pressed="${ui.chMachine===k}">${n}</button>`).join("")}</div><div class="acts"><button class="btn" data-a="chPractice">Start practice timer</button></div></div></div>`:""}
   <h2 class="h2">Track</h2>
   <div class="list"><button class="row" data-a="go" data-v="challengeCompare"><span class="row-ic">${svg("list")}</span><span class="row-b"><b>Comparison</b><small>First vs latest, by exercise</small></span><span class="chev">›</span></button></div>
   <h2 class="h2">Backup</h2>
@@ -1644,6 +1645,7 @@ function chExport(){
 Object.assign(A,{
   chMachine(v){ ui.chMachine=v; render(); },
   chStart(){ chStart4x4(); },
+  chPractice(){ chStart4x4(true); },
   chOpen(v){ if(chOpenLog(v)) render(); },
   chSave(){
     const L=ui.chLog; if(!L) return;
