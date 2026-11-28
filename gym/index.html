@@ -1493,7 +1493,7 @@ sbLoad(); if(sbCallback()) toast("Signed in. Syncing…");
 if(sbOn()&&SB.ses) sbPull().then(()=>{ if(ui.screen==="settings") render(); }).catch(e=>{ SB.status="Sync failed: "+e.message; });
 
 /* ============ 100-DAY CHALLENGE ============ */
-const CH_START="2026-12-01", CH_DAYS=100;
+const CH_START="2026-12-01", CH_DAYS=100, CH_ORIENT=3; // the 3 days before day 1 are full-access orientation
 const CH_MACHINES=[["bike","Stationary bike",true],["watt","Watt Bike",true],["row","Rowing machine",true],["skierg","Ski Erg",true],["airbike","Air Bike",true],["treadmill","Curved treadmill",false]];
 const CH_WEEK={
   0:{am:{k:"walk",km:10,label:"Long endurance walk, 10 km"}},
@@ -1548,7 +1548,8 @@ function chOpenLog(slot,iso){
 
 function vChallenge(){
   const c=chState(), today=chIso(new Date()), dn=chDayNo(today), plan=chPlan(today);
-  const status = dn<1?`Starts ${chLabelDay(c.start)}`:dn>CH_DAYS?"Challenge complete":`Day ${dn} of ${CH_DAYS}`;
+  const inOrient=dn<1&&dn>=1-CH_ORIENT;
+  const status = inOrient?`Orientation. Full challenge starts ${chLabelDay(c.start)}`:dn<1?`Starts ${chLabelDay(c.start)}`:dn>CH_DAYS?"Challenge complete":`Day ${dn} of ${CH_DAYS}`;
   const items=["am","pm"].filter(s=>plan[s]).map(s=>{
     const it=plan[s], e=chEntry(today+s);
     const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${e.minutes} min`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
@@ -1567,7 +1568,7 @@ function vChallenge(){
   return hdr(back("home","Home")) + `
   <h1 class="display">100-day challenge</h1>
   <p class="lede">${esc(status)}. Started ${esc(chLabelDay(c.start))}.</p>
-  ${dn>=1&&dn<=CH_DAYS?`<h2 class="h2">Today</h2><div class="list">${items}</div>`:""}
+  ${dn>=1-CH_ORIENT&&dn<=CH_DAYS?`<h2 class="h2">Today</h2><div class="list">${items}</div>`:""}
   <h2 class="h2">The week</h2>
   <table style="width:100%;border-collapse:collapse;font-size:14px">${week}</table>
   <h2 class="h2">Weigh-in</h2>
