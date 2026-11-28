@@ -1518,11 +1518,11 @@ const CH_MACHINES=[["bike","Stationary bike",true],["watt","Watt Bike",true],["r
 const CH_WEEK={
   0:{am:{k:"walk",km:10,label:"Long endurance walk, 10 km"}},
   1:{am:{k:"walk",km:5,label:"5 km walk"},pm:{k:"4x4",label:"Norwegian 4x4"}},
-  2:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Heavy kettlebell session"}},
+  2:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Heavy kettlebell session",goalMin:30}},
   3:{pm:{k:"walk",km:10,label:"Long endurance walk, 10 km"}},
   4:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"4x4",label:"Norwegian 4x4"}},
   5:{am:{k:"walk",km:5,label:"5 km walk"}},
-  6:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Full-body kettlebell session"}}
+  6:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Full-body kettlebell session",goalMin:30}}
 };
 const CH_ORDER=[1,2,3,4,5,6,0];
 function chState(){ if(!S.challenge) S.challenge={start:CH_START,log:[],weights:[]}; const c=S.challenge; c.start=c.start||CH_START; c.log=c.log||[]; c.weights=c.weights||[]; return c; }
@@ -1561,8 +1561,8 @@ function chOpenLog(slot,iso){
   const machine=it.k==="4x4"?((e&&e.machine)||ui.chMachine||null):null;
   if(it.k==="4x4"&&!machine){ toast("Pick the machine first"); return false; }
   const iv=[0,1,2,3].map(i=>{ const x=(e&&e.intervals&&e.intervals[i])||{}; return {hr:x.hr==null?"":String(x.hr),watts:x.watts==null?"":String(x.watts),speed:x.speed==null?"":String(x.speed)}; });
-  ui.chLog={id:iso+slot,date:iso,slot,k:it.k,label:it.label,machine,km:it.km||null,
-    draft:{minutes:e&&e.minutes!=null?String(Math.floor(Math.round(e.minutes*60)/60)):"",secs:e&&e.minutes!=null?String(Math.round(e.minutes*60)%60):"",hr:e&&e.hr!=null?String(e.hr):"",kcal:e&&e.kcal!=null?String(e.kcal):"",notes:(e&&e.notes)||"",iv}};
+  ui.chLog={id:iso+slot,date:iso,slot,k:it.k,label:it.label,machine,km:it.km||null,goalMin:it.goalMin||null,
+    draft:{dist:e&&e.actualKm!=null?String(e.actualKm):"",minutes:e&&e.minutes!=null?String(Math.floor(Math.round(e.minutes*60)/60)):"",secs:e&&e.minutes!=null?String(Math.round(e.minutes*60)%60):"",hr:e&&e.hr!=null?String(e.hr):"",kcal:e&&e.kcal!=null?String(e.kcal):"",notes:(e&&e.notes)||"",iv}};
   ui.screen="challengeLog";
   return true;
 }
@@ -1573,7 +1573,7 @@ function vChallenge(){
   const status = inOrient?`Orientation. Full challenge starts ${chLabelDay(c.start)}`:dn<1?`Starts ${chLabelDay(c.start)}`:dn>CH_DAYS?"Challenge complete":`Day ${dn} of ${CH_DAYS}`;
   const items=["am","pm"].filter(s=>plan[s]).map(s=>{
     const it=plan[s], e=chEntry(today+s);
-    const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${chMmss(e.minutes)}`:"")+(e.kcal?`, ${e.kcal} kcal`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
+    const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${chMmss(e.minutes)}`:"")+(e.kcal?`, ${e.kcal} kcal`:"")+(e.km&&e.actualKm!=null?`, ${e.actualKm} km done (goal ${e.km} km)`:"")+(e.goalMin&&e.minutes?`, goal ${e.goalMin} min`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
     if(it.k==="4x4") return `<div class="row" style="display:block;cursor:default">${info}
       <div class="acts" style="flex-wrap:wrap">${CH_MACHINES.map(([k,n])=>`<button class="mini${ui.chMachine===k?" on":""}" data-a="chMachine" data-v="${k}" aria-pressed="${ui.chMachine===k}">${n}</button>`).join("")}</div>
       <div class="acts"><button class="btn" data-a="chStart">Start 4x4 timer</button><button class="mini" data-a="chOpen" data-v="${s}">Log numbers</button></div></div>`;
@@ -1619,7 +1619,8 @@ function vChallengeLog(){
           ${field("x",mm&&mm[0]==="treadmill"?"Speed, km/h":"Speed or pace",v.speed,`data-chiv="speed" data-idx="${i}"`).replace(' data-chf="x"','')}
         </div></div></div>`).join("");
   } else {
-    body=`<p class="lede">${esc(L.label)}</p><div class="chgrid">${field("minutes","Minutes",d.minutes)}${field("seconds","Seconds",d.secs)}${field("hr","Average heart rate",d.hr)}${field("kcal","Calories, from watch",d.kcal)}</div>`;
+    const goal=L.km?`${L.km} km`:(L.goalMin?`${L.goalMin} min`:"");
+    body=`<p class="lede">${esc(L.label)}</p>${goal?`<p class="small">Goal: ${esc(goal)}. Now enter what you actually did.</p>`:""}<div class="chgrid">${L.km?field("dist","Actual distance, km",d.dist):""}${field("minutes","Actual time, minutes",d.minutes)}${field("seconds","Seconds",d.secs)}${field("hr","Average heart rate",d.hr)}${field("kcal","Calories, from watch",d.kcal)}</div>`;
   }
   return hdr(back("challenge","Challenge")) + `
   <h1 class="display">${esc(L.k==="4x4"?"Norwegian 4x4":L.label)}</h1>
@@ -1677,7 +1678,7 @@ Object.assign(A,{
     const sp=i=>{ const el=document.querySelector(`[data-chiv="speed"][data-idx="${i}"]`); return el?el.value.trim():""; };
     const mins=chNum(f("minutes")), secs=chNum(f("seconds"));
     const total=(mins==null&&secs==null)?null:Math.round(((mins||0)*60+(secs||0))*100)/100/60;
-    const entry={id:L.id,date:L.date,day:chDayNo(L.date),slot:L.slot,k:L.k,label:L.label,km:L.km,machine:L.machine,minutes:total,hr:chNum(f("hr")),kcal:chNum(f("kcal")),notes:f("notes")};
+    const entry={id:L.id,date:L.date,day:chDayNo(L.date),slot:L.slot,k:L.k,label:L.label,km:L.km,machine:L.machine,minutes:total,hr:chNum(f("hr")),kcal:chNum(f("kcal")),goalMin:L.goalMin||null,actualKm:L.km?chNum(f("dist")):null,notes:f("notes")};
     if(L.k==="4x4"){
       entry.intervals=[0,1,2,3].map(i=>({hr:iv("hr",i),watts:iv("watts",i),speed:sp(i)}));
       entry.hr=chAvg(entry.intervals.map(x=>x.hr));
