@@ -640,7 +640,7 @@ const MET = {
 const KEY = "gymkompis.v1";
 let mem = null;
 function load(){ try{const s=localStorage.getItem(KEY); return s?JSON.parse(s):null;}catch(e){return mem;} }
-function persist(){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){mem=JSON.parse(JSON.stringify(S));} }
+function persist(){ S.updatedAt=new Date().toISOString(); try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){mem=JSON.parse(JSON.stringify(S));} schedSync(); }
 let S = load() || {profile:null, equip:{gym:true, home:[], kbs:[], dbMax:""}, saved:[], logs:{}};
 S.saved = S.saved||[]; S.logs = S.logs||{};
 
@@ -1150,7 +1150,8 @@ function vSettings(){
     <button class="row" data-a="editEquip"><span class="row-ic">${svg("kb")}</span><span class="row-b"><b>Equipment</b><small>${q.gym?"Gym access. ":""}Home: ${(q.home||[]).length?q.home.map(eqName).join(", "):"bodyweight only"}${(q.kbs||[]).length?`. Bells: ${q.kbs.slice().sort((a,b)=>a-b).join(", ")} kg`:""}</small></span><span class="chev">›</span></button>
   </div>
   <h2 class="h2">Your data</h2>
-  <p class="small" style="margin-bottom:12px">Everything is stored on this phone only. ${Object.keys(S.logs).length} exercises have a saved weight.</p>
+  ${sbPanel()}
+  <p class="small" style="margin-bottom:12px">Stored on this phone${SB.ses?" and synced to your account":""}. ${Object.keys(S.logs).length} exercises have a saved weight.</p>
   ${ui.confirmReset?`<div class="warn">This deletes your profile, kit, saved sessions and weights.<div class="acts" style="margin-top:10px"><button class="mini danger" data-a="doReset">Delete everything</button><button class="mini" data-a="cancelReset">Keep it</button></div></div>`:`<button class="mini danger" data-a="askReset">Reset everything</button>`}
   <p class="note">Calories are estimated from your bodyweight, the type of training and the time, using standard MET values. Your watch will be closer. Use the number as a guide, not a target.</p>`;
 }
@@ -1415,6 +1416,82 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("change",ev=>{ const t=ev.target; if(t.dataset&&t.dataset.i==="ok"){ const [bi,ii]=parseIdx(t.dataset.v); ui.session.blocks[bi].items[ii].ok=t.checked; syncSaved(); }});
 if("serviceWorker" in navigator && location.protocol==="https:"){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+/* ============ ACCOUNT SYNC (Supabase, magic-link sign-in) ============ */
+const SB_URL=null;   // e.g. "https://xxxx.supabase.co" (set once the project exists)
+const SB_KEY=null;   // publishable/anon key (safe in the page; row-level security protects the data)
+const SB={url:SB_URL,key:SB_KEY,ses:null,timer:null,status:"",msg:""};
+function sbOn(){ return !!(SB.url&&SB.key); }
+function sbLoad(){ try{ SB.ses=JSON.parse(localStorage.getItem("gymkompis.auth")||"null"); }catch(e){ SB.ses=null; } }
+function sbSave(){ try{ if(SB.ses) localStorage.setItem("gymkompis.auth",JSON.stringify(SB.ses)); else localStorage.removeItem("gymkompis.auth"); }catch(e){} }
+async function sbFetch(path,o){
+  o=o||{}; const h=Object.assign({apikey:SB.key,"Content-Type":"application/json"},o.headers||{});
+  if(SB.ses&&!o.anon) h.Authorization="Bearer "+SB.ses.access_token;
+  const r=await fetch(SB.url+path,{method:o.method||"GET",headers:h,body:o.body?JSON.stringify(o.body):undefined});
+  const t=await r.text(); let j=null; try{ j=t?JSON.parse(t):null; }catch(e){}
+  if(!r.ok) throw new Error((j&&(j.msg||j.error_description||j.message||j.error))||("Error "+r.status));
+  return j;
+}
+function sbSetSession(j){
+  SB.ses={access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+(+j.expires_in||3600)*1000,uid:(SB.ses&&SB.ses.uid)||null,email:(SB.ses&&SB.ses.email)||""};
+  sbSave();
+}
+async function sbRefresh(){
+  if(!SB.ses||!SB.ses.refresh_token) return false;
+  try{ const j=await sbFetch("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:{refresh_token:SB.ses.refresh_token},anon:true}); sbSetSession(j); return true; }
+  catch(e){ SB.ses=null; sbSave(); return false; }
+}
+async function sbToken(){ if(!SB.ses) return false; return Date.now()>SB.ses.expires_at-60000 ? sbRefresh() : true; }
+function sbCallback(){
+  if(!location.hash||location.hash.indexOf("access_token=")<0) return false;
+  const p=new URLSearchParams(location.hash.slice(1)); if(!p.get("access_token")) return false;
+  sbSetSession({access_token:p.get("access_token"),refresh_token:p.get("refresh_token"),expires_in:p.get("expires_in")});
+  history.replaceState(null,"",location.pathname+location.search); return true;
+}
+function sbHM(){ const d=new Date(); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
+async function sbSend(){
+  const em=((document.getElementById("sb-email")||{}).value||"").trim();
+  if(!/^\S+@\S+\.\S+$/.test(em)){ toast("Enter a valid email"); return; }
+  SB.msg="Sending the link…"; render();
+  try{
+    await sbFetch("/auth/v1/otp?redirect_to="+encodeURIComponent(location.origin+location.pathname),{method:"POST",body:{email:em,create_user:true},anon:true});
+    SB.msg="Check "+em+" and open the link on this phone.";
+  }catch(e){ SB.msg="Could not send the link: "+e.message; }
+  render();
+}
+async function sbPull(){
+  if(!(await sbToken())) return;
+  if(!SB.ses.uid){ const u=await sbFetch("/auth/v1/user"); SB.ses.uid=u.id; SB.ses.email=u.email||""; sbSave(); }
+  const rows=await sbFetch("/rest/v1/gymkompis_data?select=data,updated_at");
+  const localT=S.updatedAt||"";
+  if(rows&&rows.length&&rows[0].updated_at>localT){
+    S=rows[0].data; S.updatedAt=rows[0].updated_at;
+    try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){}
+    if(ui.screen==="settings"||ui.screen==="challenge") render();
+  } else if(localT>((rows&&rows[0]&&rows[0].updated_at)||"")) schedSync();
+  SB.status="Synced at "+sbHM();
+}
+async function sbPush(){
+  if(!SB.ses||!(await sbToken())) return;
+  try{
+    await sbFetch("/rest/v1/gymkompis_data?on_conflict=user_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:{user_id:SB.ses.uid,data:S,updated_at:S.updatedAt||new Date().toISOString()}});
+    SB.status="Synced at "+sbHM();
+  }catch(e){ SB.status="Sync failed: "+e.message; }
+  if(ui.screen==="settings") render();
+}
+function schedSync(){ if(!sbOn()||!SB.ses) return; clearTimeout(SB.timer); SB.timer=setTimeout(sbPush,1500); }
+function sbPanel(){
+  if(!sbOn()) return `<p class="small" style="margin-bottom:12px">Sync between devices isn't set up yet. Data stays on this phone.</p>`;
+  if(!SB.ses) return `<div class="list" style="margin-bottom:12px"><div class="row" style="display:block;cursor:default"><b>Sync between devices</b><p class="small" style="margin:6px 0 10px">Enter your email. We send a sign-in link and your data follows you to any phone.</p><div class="acts"><input id="sb-email" class="soft-in" type="email" placeholder="you@example.com" autocomplete="email"><button class="mini" data-a="sbSend">Send link</button></div>${SB.msg?`<p class="small" style="margin-top:8px">${esc(SB.msg)}</p>`:""}</div></div>`;
+  return `<div class="list" style="margin-bottom:12px"><div class="row" style="display:block;cursor:default"><b>Synced</b><p class="small" style="margin:6px 0 10px">${esc(SB.ses.email||"Signed in")}. ${esc(SB.status||"")}</p><div class="acts"><button class="mini" data-a="sbNow">Sync now</button><button class="mini danger" data-a="sbOut">Sign out</button></div></div></div>`;
+}
+Object.assign(A,{
+  sbSend(){ sbSend(); },
+  async sbNow(){ SB.status="Syncing…"; render(); try{ await sbPull(); await sbPush(); }catch(e){ SB.status="Sync failed: "+e.message; } render(); },
+  sbOut(){ SB.ses=null; sbSave(); SB.msg=""; SB.status=""; render(); toast("Signed out. Data stays on this phone."); }
+});
+sbLoad(); if(sbCallback()) toast("Signed in. Syncing…");
+if(sbOn()&&SB.ses) sbPull().then(()=>{ if(ui.screen==="settings") render(); }).catch(e=>{ SB.status="Sync failed: "+e.message; });
+
 /* ============ 100-DAY CHALLENGE ============ */
 const CH_START="2026-12-01", CH_DAYS=100;
 const CH_MACHINES=[["bike","Stationary bike",true],["watt","Watt Bike",true],["row","Rowing machine",true],["skierg","Ski Erg",true],["airbike","Air Bike",true],["treadmill","Curved treadmill",false]];
@@ -1483,6 +1560,10 @@ function vChallenge(){
   const week=CH_ORDER.map(d=>{ const p=CH_WEEK[d], names=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
     return `<tr><td>${names[d]}</td><td>${p.am?esc(p.am.label):"–"}</td><td>${p.pm?esc(p.pm.label):"–"}</td></tr>`; }).join("");
   const w=c.weights.slice().sort((a,b)=>a.date<b.date?-1:1), lastW=w[w.length-1];
+  const wDay=dn>=1&&dn<=CH_DAYS?(dn%10===0?dn:Math.ceil(dn/10)*10):0;
+  const wDone=wDay?c.weights.some(x=>x.day===wDay):false;
+  const wiNote=!wDay?"Weigh-ins run on days 10, 20 … 100.":(wDay===dn?(wDone?"Today's weigh-in is in.":"Weigh-in due today (day "+dn+")."):`Next weigh-in: day ${wDay}, ${esc(chLabelDay(chDayIso(wDay)))}.`);
+  const history=c.weights.filter(x=>x.day).sort((a,b)=>a.day-b.day).map(x=>`Day ${x.day}: ${x.kg} kg`).join(" · ");
   return hdr(back("home","Home")) + `
   <h1 class="display">100-day challenge</h1>
   <p class="lede">${esc(status)}. Started ${esc(chLabelDay(c.start))}.</p>
@@ -1491,7 +1572,8 @@ function vChallenge(){
   <table style="width:100%;border-collapse:collapse;font-size:14px">${week}</table>
   <h2 class="h2">Weigh-in</h2>
   <div class="acts"><input id="ch-kg" class="soft-in" inputmode="decimal" placeholder="kg" value="${lastW?lastW.kg:""}"><button class="mini" data-a="chWeigh">Save today</button></div>
-  <p class="small">${lastW?`Latest: ${lastW.kg} kg on ${esc(lastW.date)}`:"No weigh-ins yet."}</p>
+  <p class="small">${wiNote}</p>
+  <p class="small">${history?esc(history):""}</p>
   <h2 class="h2">Track</h2>
   <div class="list"><button class="row" data-a="go" data-v="challengeCompare"><span class="row-ic">${svg("list")}</span><span class="row-b"><b>Comparison</b><small>First vs latest, by exercise</small></span><span class="chev">›</span></button></div>
   <h2 class="h2">Backup</h2>
@@ -1579,8 +1661,9 @@ Object.assign(A,{
   chWeigh(){
     const c=chState(), kg=chNum(document.getElementById("ch-kg").value);
     if(kg==null||kg<30||kg>250){ toast("Enter your weight in kg"); return; }
-    const today=chIso(new Date());
-    c.weights=c.weights.filter(x=>x.date!==today); c.weights.push({date:today,kg});
+    const today=chIso(new Date()), dn=chDayNo(today);
+    if(dn<1||dn>CH_DAYS){ toast("Weigh-ins run from day 1 to day 100"); return; }
+    c.weights=c.weights.filter(x=>x.date!==today); c.weights.push({date:today,day:dn,kg});
     persist(); render(); toast("Weigh-in saved");
   },
   chExport(){ chExport(); },
