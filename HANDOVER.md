@@ -2,7 +2,7 @@
 
 Three apps share this public repo and its GitHub Pages site (https://vikingkompis.github.io/family-recipes/). Read this first in any new session; rewrite it at the end.
 
-_Last updated: 8 Nov 2026_
+_Last updated: 28 Nov 2026
 
 ## Family Recipes (`/`)
 - **What it is:** the family recipe book as an installable phone app (PWA). Moose chef mascot in a Swedish apron.
@@ -19,16 +19,21 @@ _Last updated: 8 Nov 2026_
 - **Latest:** 7 Nov removed Whiplash Cinema (programming suspended).
 
 ## GymKompis (`/gym`, unlisted)
-- **What it is:** gym/exercise session builder for Erik's accountability group. Not a fitness tracker.
-- **Modules:** home gym, gym, kettlebells, calisthenics, skipping, plus "just build me a session" (still asks how long and how hard). Equipment picked at onboarding. Calorie estimate from age, fitness 1–10, weight. Timer with beeps for timed work. "How to" opens a YouTube search. Up to ~10 saved sessions, share to WhatsApp.
-- **No logins:** profile and equipment stay on each phone. Keep API cost near zero.
-- **Look:** professional, not toy-like. No Viking mascot (reads as men-only). Logo: "Heart & iron" (kettlebell in a heart) or "Beat bar". Small varied icons with a dash of gold.
-- **Open:** Erik asked for a 60–70 s promo video (high-energy music, male voice-over); check whether it was made.
+- **What it is:** gym/exercise session builder for Erik's accountability group, plus (new) a personal 100-day challenge tracker for Erik.
+- **Session builder:** modules, equipment, calorie estimate, timer, "how to" links, saved sessions, WhatsApp share. Unchanged.
+- **100-day challenge (branch `challenge-100`, not yet on main):** starts Tue 1 Dec 2026, runs 100 days. Weekly plan in `CH_WEEK`: Mon/Thu 4x4 (pm), Tue/Thu/Sat 5 km run (am, Sat included), Mon/Fri 5 km walk (am), Wed and Sun 10 km walk. Heavy kettlebell Tue pm, full-body kettlebell Sat pm (logged as done, the builder does the detail).
+- **4x4:** pick one of six machines, press start, four 4-minute hard intervals with 3-minute recovery, beeps between. Afterwards a log screen takes average HR, watts (if the machine reports them) and speed or pace per interval.
+- **Comparison:** first vs latest per machine (watts, HR), 5 km run time and HR, 10 km and 5 km walk time, body weight, completion rate.
+- **Data:** `S.challenge` in localStorage, synced to Supabase when Erik is signed in (magic link, Settings). Export/Restore backup is still a single JSON file (includes saved sessions and kit).
+- **Sync:** Supabase project `gymkompis` (Europe, free plan). Table `gymkompis_data` with row-level security per user; schema in `gym/supabase.sql` (already run). Auth site URL and redirect set to the GymKompis page. Project URL and publishable key are set in `gym/index.html`. Not yet tested end to end with a real magic link.
+- **Parked:** day-by-day history view; weekly weigh-in reminder.
+- **Open:** Saturday's run and Sunday's walk distances are set in the plan; confirm before day 1.
 
 ## How to deploy
 Push to `main`; GitHub Pages serves it within a minute or two. Each app has its own `sw.js`: bump its cache version on every change, or phones keep the old version.
 
 ## Next steps
-1. Erik FM: re-check TV streams monthly; drop dead ones.
-2. GymKompis: confirm the promo video status; calisthenics depth.
-3. Recipes: add new recipes as Erik drops them in chat.
+1. GymKompis: test the challenge flow on a real phone (4x4 timer, log save, comparison, backup export and restore), then merge `challenge-100` to main and bump sw.js if anything else changes.
+2. GymKompis: test sign-in and sync with the magic link on a phone; check data appears in both devices.
+3. Erik FM: re-check TV streams monthly; drop dead ones.
+4. Recipes: add new recipes as Erik drops them in chat.

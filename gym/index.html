@@ -640,7 +640,7 @@ const MET = {
 const KEY = "gymkompis.v1";
 let mem = null;
 function load(){ try{const s=localStorage.getItem(KEY); return s?JSON.parse(s):null;}catch(e){return mem;} }
-function persist(){ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){mem=JSON.parse(JSON.stringify(S));} }
+function persist(){ S.updatedAt=new Date().toISOString(); try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){mem=JSON.parse(JSON.stringify(S));} schedSync(); }
 let S = load() || {profile:null, equip:{gym:true, home:[], kbs:[], dbMax:""}, saved:[], logs:{}};
 S.saved = S.saved||[]; S.logs = S.logs||{};
 
@@ -1135,6 +1135,7 @@ function vHome(){
   <h2 class="h2">Your sessions</h2>
   <div class="list">
     <button class="row" data-a="startWiz" data-v="manual"><span class="row-ic">${svg("list")}</span><span class="row-b"><b>Build it myself</b><small>Choose from ${EX.length} exercises</small></span><span class="chev">›</span></button>
+    <button class="row" data-a="go" data-v="challenge"><span class="row-ic">${svg("bolt")}</span><span class="row-b"><b>100-day challenge</b><small>Track the Norwegian 4x4, runs, walks and weight</small></span><span class="chev">›</span></button>
     <button class="row" data-a="go" data-v="saved"><span class="row-ic">${svg("bookmark")}</span><span class="row-b"><b>Saved sessions</b><small>${S.saved.length} of 10 saved</small></span><span class="chev">›</span></button>
   </div>
   ${ui.quick?quickSheet():""}
@@ -1149,7 +1150,8 @@ function vSettings(){
     <button class="row" data-a="editEquip"><span class="row-ic">${svg("kb")}</span><span class="row-b"><b>Equipment</b><small>${q.gym?"Gym access. ":""}Home: ${(q.home||[]).length?q.home.map(eqName).join(", "):"bodyweight only"}${(q.kbs||[]).length?`. Bells: ${q.kbs.slice().sort((a,b)=>a-b).join(", ")} kg`:""}</small></span><span class="chev">›</span></button>
   </div>
   <h2 class="h2">Your data</h2>
-  <p class="small" style="margin-bottom:12px">Everything is stored on this phone only. ${Object.keys(S.logs).length} exercises have a saved weight.</p>
+  ${sbPanel()}
+  <p class="small" style="margin-bottom:12px">Stored on this phone${SB.ses?" and synced to your account":""}. ${Object.keys(S.logs).length} exercises have a saved weight.</p>
   ${ui.confirmReset?`<div class="warn">This deletes your profile, kit, saved sessions and weights.<div class="acts" style="margin-top:10px"><button class="mini danger" data-a="doReset">Delete everything</button><button class="mini" data-a="cancelReset">Keep it</button></div></div>`:`<button class="mini danger" data-a="askReset">Reset everything</button>`}
   <p class="note">Calories are estimated from your bodyweight, the type of training and the time, using standard MET values. Your watch will be closer. Use the number as a guide, not a target.</p>`;
 }
@@ -1270,7 +1272,7 @@ function vSaved(){
   :`<div class="empty">${viking("idle",90)}No saved sessions yet. Build one and tap the star to keep it.</div>`}`;
 }
 function render(){
-  const v={welcome:vWelcome,equip:vEquip,home:vHome,settings:vSettings,wiz:vWiz,lib:vLib,session:vSession,saved:vSaved}[ui.screen]||vHome;
+  const v={welcome:vWelcome,equip:vEquip,home:vHome,settings:vSettings,wiz:vWiz,lib:vLib,session:vSession,saved:vSaved,challenge:vChallenge,challengeLog:vChallengeLog,challengeCompare:vChallengeCompare}[ui.screen]||vHome;
   $app.innerHTML=v();
 }
 function go(screen){ ui.screen=screen; ui.edit=false; ui.open=null; ui.copyBox=false; ui.saveFull=false; ui.shareFallback=false; ui.confirmReset=false; render(); window.scrollTo(0,0); }
@@ -1414,6 +1416,278 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("change",ev=>{ const t=ev.target; if(t.dataset&&t.dataset.i==="ok"){ const [bi,ii]=parseIdx(t.dataset.v); ui.session.blocks[bi].items[ii].ok=t.checked; syncSaved(); }});
 if("serviceWorker" in navigator && location.protocol==="https:"){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+/* ============ ACCOUNT SYNC (Supabase, magic-link sign-in) ============ */
+const SB_URL="https://vwurrjrkpruzqvglgpdn.supabase.co";
+const SB_KEY="sb_publishable_heSiVFntuOfNqo5JbP3YrA_yWg93grh"; // publishable key (safe in the page; row-level security protects the data)
+const SB={url:SB_URL,key:SB_KEY,ses:null,timer:null,status:"",msg:""};
+function sbOn(){ return !!(SB.url&&SB.key); }
+function sbLoad(){ try{ SB.ses=JSON.parse(localStorage.getItem("gymkompis.auth")||"null"); }catch(e){ SB.ses=null; } }
+function sbSave(){ try{ if(SB.ses) localStorage.setItem("gymkompis.auth",JSON.stringify(SB.ses)); else localStorage.removeItem("gymkompis.auth"); }catch(e){} }
+async function sbFetch(path,o){
+  o=o||{}; const h=Object.assign({apikey:SB.key,"Content-Type":"application/json"},o.headers||{});
+  if(SB.ses&&!o.anon) h.Authorization="Bearer "+SB.ses.access_token;
+  const r=await fetch(SB.url+path,{method:o.method||"GET",headers:h,body:o.body?JSON.stringify(o.body):undefined});
+  const t=await r.text(); let j=null; try{ j=t?JSON.parse(t):null; }catch(e){}
+  if(!r.ok) throw new Error((j&&(j.msg||j.error_description||j.message||j.error))||("Error "+r.status));
+  return j;
+}
+function sbSetSession(j){
+  SB.ses={access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()+(+j.expires_in||3600)*1000,uid:(SB.ses&&SB.ses.uid)||null,email:(SB.ses&&SB.ses.email)||""};
+  sbSave();
+}
+async function sbRefresh(){
+  if(!SB.ses||!SB.ses.refresh_token) return false;
+  try{ const j=await sbFetch("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:{refresh_token:SB.ses.refresh_token},anon:true}); sbSetSession(j); return true; }
+  catch(e){ SB.ses=null; sbSave(); return false; }
+}
+async function sbToken(){ if(!SB.ses) return false; return Date.now()>SB.ses.expires_at-60000 ? sbRefresh() : true; }
+function sbCallback(){
+  if(!location.hash||location.hash.indexOf("access_token=")<0) return false;
+  const p=new URLSearchParams(location.hash.slice(1)); if(!p.get("access_token")) return false;
+  sbSetSession({access_token:p.get("access_token"),refresh_token:p.get("refresh_token"),expires_in:p.get("expires_in")});
+  history.replaceState(null,"",location.pathname+location.search); return true;
+}
+function sbHM(){ const d=new Date(); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
+async function sbSend(){
+  const em=((document.getElementById("sb-email")||{}).value||"").trim();
+  if(!/^\S+@\S+\.\S+$/.test(em)){ toast("Enter a valid email"); return; }
+  SB.msg="Sending the link…"; render();
+  try{
+    await sbFetch("/auth/v1/otp?redirect_to="+encodeURIComponent(location.origin+location.pathname),{method:"POST",body:{email:em,create_user:true},anon:true});
+    SB.msg="Check "+em+" and open the link on this phone.";
+  }catch(e){ SB.msg="Could not send the link: "+e.message; }
+  render();
+}
+async function sbPull(){
+  if(!(await sbToken())) return;
+  if(!SB.ses.uid){ const u=await sbFetch("/auth/v1/user"); SB.ses.uid=u.id; SB.ses.email=u.email||""; sbSave(); }
+  const rows=await sbFetch("/rest/v1/gymkompis_data?select=data,updated_at");
+  const localT=S.updatedAt||"";
+  if(rows&&rows.length&&rows[0].updated_at>localT){
+    S=rows[0].data; S.updatedAt=rows[0].updated_at;
+    try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){}
+    if(ui.screen==="settings"||ui.screen==="challenge") render();
+  } else if(localT>((rows&&rows[0]&&rows[0].updated_at)||"")) schedSync();
+  SB.status="Synced at "+sbHM();
+}
+async function sbPush(){
+  if(!SB.ses||!(await sbToken())) return;
+  try{
+    await sbFetch("/rest/v1/gymkompis_data?on_conflict=user_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:{user_id:SB.ses.uid,data:S,updated_at:S.updatedAt||new Date().toISOString()}});
+    SB.status="Synced at "+sbHM();
+  }catch(e){ SB.status="Sync failed: "+e.message; }
+  if(ui.screen==="settings") render();
+}
+function schedSync(){ if(!sbOn()||!SB.ses) return; clearTimeout(SB.timer); SB.timer=setTimeout(sbPush,1500); }
+function sbPanel(){
+  if(!sbOn()) return `<p class="small" style="margin-bottom:12px">Sync between devices isn't set up yet. Data stays on this phone.</p>`;
+  if(!SB.ses) return `<div class="list" style="margin-bottom:12px"><div class="row" style="display:block;cursor:default"><b>Sync between devices</b><p class="small" style="margin:6px 0 10px">Enter your email. We send a sign-in link and your data follows you to any phone.</p><div class="acts"><input id="sb-email" class="soft-in" type="email" placeholder="you@example.com" autocomplete="email"><button class="mini" data-a="sbSend">Send link</button></div>${SB.msg?`<p class="small" style="margin-top:8px">${esc(SB.msg)}</p>`:""}</div></div>`;
+  return `<div class="list" style="margin-bottom:12px"><div class="row" style="display:block;cursor:default"><b>Synced</b><p class="small" style="margin:6px 0 10px">${esc(SB.ses.email||"Signed in")}. ${esc(SB.status||"")}</p><div class="acts"><button class="mini" data-a="sbNow">Sync now</button><button class="mini danger" data-a="sbOut">Sign out</button></div></div></div>`;
+}
+Object.assign(A,{
+  sbSend(){ sbSend(); },
+  async sbNow(){ SB.status="Syncing…"; render(); try{ await sbPull(); await sbPush(); }catch(e){ SB.status="Sync failed: "+e.message; } render(); },
+  sbOut(){ SB.ses=null; sbSave(); SB.msg=""; SB.status=""; render(); toast("Signed out. Data stays on this phone."); }
+});
+sbLoad(); if(sbCallback()) toast("Signed in. Syncing…");
+if(sbOn()&&SB.ses) sbPull().then(()=>{ if(ui.screen==="settings") render(); }).catch(e=>{ SB.status="Sync failed: "+e.message; });
+
+/* ============ 100-DAY CHALLENGE ============ */
+const CH_START="2026-12-01", CH_DAYS=100;
+const CH_MACHINES=[["bike","Stationary bike",true],["watt","Watt Bike",true],["row","Rowing machine",true],["skierg","Ski Erg",true],["airbike","Air Bike",true],["treadmill","Curved treadmill",false]];
+const CH_WEEK={
+  0:{am:{k:"walk",km:10,label:"Long endurance walk, 10 km"}},
+  1:{am:{k:"walk",km:5,label:"5 km walk"},pm:{k:"4x4",label:"Norwegian 4x4"}},
+  2:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Heavy kettlebell session"}},
+  3:{pm:{k:"walk",km:10,label:"Long endurance walk, 10 km"}},
+  4:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"4x4",label:"Norwegian 4x4"}},
+  5:{am:{k:"walk",km:5,label:"5 km walk"}},
+  6:{am:{k:"run",km:5,label:"5 km run"},pm:{k:"kb",label:"Full-body kettlebell session"}}
+};
+const CH_ORDER=[1,2,3,4,5,6,0];
+function chState(){ if(!S.challenge) S.challenge={start:CH_START,log:[],weights:[]}; const c=S.challenge; c.start=c.start||CH_START; c.log=c.log||[]; c.weights=c.weights||[]; return c; }
+function chDate(iso){ const p=iso.split("-").map(Number); return new Date(p[0],p[1]-1,p[2]); }
+function chIso(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function chDayIso(n){ const s=chDate(chState().start); return chIso(new Date(s.getFullYear(),s.getMonth(),s.getDate()+n-1)); }
+function chDayNo(iso){ return Math.round((chDate(iso)-chDate(chState().start))/86400000)+1; }
+function chPlan(iso){ return CH_WEEK[chDate(iso).getDay()]||{}; }
+function chLabelDay(iso){ return chDate(iso).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"}); }
+function chNum(v){ if(v===""||v==null) return null; const n=+String(v).replace(",","."); return isNaN(n)?null:n; }
+function chAvg(a){ const v=a.map(chNum).filter(x=>x!=null); return v.length?v.reduce((x,y)=>x+y,0)/v.length:null; }
+function chPace(min,km){ if(!min||!km) return "–"; const s=Math.round(min*60/km); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+" /km"; }
+function chFmt(x,d){ return x==null?"–":(d?x.toFixed(d):String(Math.round(x))); }
+function chDelta(a,b,d){ if(a==null||b==null) return "–"; const x=b-a; return (x>0?"+":"")+(d?x.toFixed(d):String(Math.round(x))); }
+function chEntry(id){ return chState().log.find(x=>x.id===id)||null; }
+
+function chStart4x4(){
+  const today=chIso(new Date()), it=chPlan(today).pm;
+  if(!it||it.k!=="4x4"){ toast("Today's 4x4 isn't on the plan"); return; }
+  const mm=CH_MACHINES.find(x=>x[0]===ui.chMachine);
+  if(!mm){ toast("Pick the machine first"); return; }
+  const ph=[{kind:"prep",phase:"Get ready",dur:5,name:mm[1],sub:"Four hard intervals"}];
+  for(let r=1;r<=4;r++){
+    ph.push({kind:"work",phase:"Hard",dur:240,name:mm[1],sub:`Interval ${r} of 4`});
+    if(r<4) ph.push({kind:"rest",phase:"Recover",dur:180,name:mm[1],sub:`Next: interval ${r+1} of 4`});
+  }
+  ph.doneMsg="Four intervals done. Log your numbers.";
+  tStart("Norwegian 4x4 · "+mm[1],ph,()=>{ chOpenLog("pm",today); });
+}
+
+function chOpenLog(slot,iso){
+  iso=iso||chIso(new Date());
+  const it=chPlan(iso)[slot]; if(!it) return false;
+  const e=chEntry(iso+slot);
+  const machine=it.k==="4x4"?((e&&e.machine)||ui.chMachine||null):null;
+  if(it.k==="4x4"&&!machine){ toast("Pick the machine first"); return false; }
+  const iv=[0,1,2,3].map(i=>{ const x=(e&&e.intervals&&e.intervals[i])||{}; return {hr:x.hr==null?"":String(x.hr),watts:x.watts==null?"":String(x.watts),speed:x.speed==null?"":String(x.speed)}; });
+  ui.chLog={id:iso+slot,date:iso,slot,k:it.k,label:it.label,machine,km:it.km||null,
+    draft:{minutes:e&&e.minutes!=null?String(e.minutes):"",hr:e&&e.hr!=null?String(e.hr):"",notes:(e&&e.notes)||"",iv}};
+  ui.screen="challengeLog";
+  return true;
+}
+
+function vChallenge(){
+  const c=chState(), today=chIso(new Date()), dn=chDayNo(today), plan=chPlan(today);
+  const status = dn<1?`Starts ${chLabelDay(c.start)}`:dn>CH_DAYS?"Challenge complete":`Day ${dn} of ${CH_DAYS}`;
+  const items=["am","pm"].filter(s=>plan[s]).map(s=>{
+    const it=plan[s], e=chEntry(today+s);
+    const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${e.minutes} min`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
+    if(it.k==="4x4") return `<div class="row" style="display:block;cursor:default">${info}
+      <div class="acts" style="flex-wrap:wrap">${CH_MACHINES.map(([k,n])=>`<button class="mini${ui.chMachine===k?" on":""}" data-a="chMachine" data-v="${k}" aria-pressed="${ui.chMachine===k}">${n}</button>`).join("")}</div>
+      <div class="acts"><button class="btn" data-a="chStart">Start 4x4 timer</button><button class="mini" data-a="chOpen" data-v="${s}">Log numbers</button></div></div>`;
+    return `<div class="row" style="display:block;cursor:default">${info}<div class="acts"><button class="mini" data-a="chOpen" data-v="${s}">${e?"Edit log":"Log it"}</button></div></div>`;
+  }).join("");
+  const week=CH_ORDER.map(d=>{ const p=CH_WEEK[d], names=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    return `<tr><td>${names[d]}</td><td>${p.am?esc(p.am.label):"–"}</td><td>${p.pm?esc(p.pm.label):"–"}</td></tr>`; }).join("");
+  const w=c.weights.slice().sort((a,b)=>a.date<b.date?-1:1), lastW=w[w.length-1];
+  const wDay=dn>=1&&dn<=CH_DAYS?(dn%10===0?dn:Math.ceil(dn/10)*10):0;
+  const wDone=wDay?c.weights.some(x=>x.day===wDay):false;
+  const wiNote=!wDay?"Weigh-ins run on days 10, 20 … 100.":(wDay===dn?(wDone?"Today's weigh-in is in.":"Weigh-in due today (day "+dn+")."):`Next weigh-in: day ${wDay}, ${esc(chLabelDay(chDayIso(wDay)))}.`);
+  const history=c.weights.filter(x=>x.day).sort((a,b)=>a.day-b.day).map(x=>`Day ${x.day}: ${x.kg} kg`).join(" · ");
+  return hdr(back("home","Home")) + `
+  <h1 class="display">100-day challenge</h1>
+  <p class="lede">${esc(status)}. Started ${esc(chLabelDay(c.start))}.</p>
+  ${dn>=1&&dn<=CH_DAYS?`<h2 class="h2">Today</h2><div class="list">${items}</div>`:""}
+  <h2 class="h2">The week</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:14px">${week}</table>
+  <h2 class="h2">Weigh-in</h2>
+  <div class="acts"><input id="ch-kg" class="soft-in" inputmode="decimal" placeholder="kg" value="${lastW?lastW.kg:""}"><button class="mini" data-a="chWeigh">Save today</button></div>
+  <p class="small">${wiNote}</p>
+  <p class="small">${history?esc(history):""}</p>
+  <h2 class="h2">Track</h2>
+  <div class="list"><button class="row" data-a="go" data-v="challengeCompare"><span class="row-ic">${svg("list")}</span><span class="row-b"><b>Comparison</b><small>First vs latest, by exercise</small></span><span class="chev">›</span></button></div>
+  <h2 class="h2">Backup</h2>
+  <p class="small" style="margin-bottom:12px">One file with the challenge, weigh-ins, kit, saved sessions and weights. Restore it on a new phone.</p>
+  <div class="acts"><button class="mini" data-a="chExport">Export backup</button><button class="mini" data-a="chImportPick">Restore backup</button></div>
+  <input type="file" id="ch-import" accept="application/json" hidden>`;
+}
+
+function vChallengeLog(){
+  const L=ui.chLog; if(!L) return vChallenge();
+  const d=L.draft, mm=L.machine?CH_MACHINES.find(x=>x[0]===L.machine):null;
+  const field=(k,label,val,extra)=>`<label class="chf"><span>${label}</span><input class="soft-in" type="text" inputmode="decimal" data-chf="${k}" value="${esc(val||"")}" ${extra||""}></label>`;
+  let body;
+  if(L.k==="4x4"){
+    body=`<p class="lede">${esc(mm?mm[1]:"")}: four 4-minute intervals, 3 minutes rest between.</p>`+
+      d.iv.map((v,i)=>`<div class="list" style="margin-bottom:10px"><div class="row" style="display:block;cursor:default"><b>Interval ${i+1}</b>
+        <div class="chgrid">
+          ${field("x","Avg heart rate",v.hr,`data-chiv="hr" data-idx="${i}"`).replace(' data-chf="x"','')}
+          ${mm&&mm[2]?field("x","Avg watts",v.watts,`data-chiv="watts" data-idx="${i}"`).replace(' data-chf="x"',''):""}
+          ${field("x",mm&&mm[0]==="treadmill"?"Speed, km/h":"Speed or pace",v.speed,`data-chiv="speed" data-idx="${i}"`).replace(' data-chf="x"','')}
+        </div></div></div>`).join("");
+  } else {
+    body=`<p class="lede">${esc(L.label)}</p><div class="chgrid">${field("minutes","Time, minutes",d.minutes)}${field("hr","Average heart rate",d.hr)}</div>`;
+  }
+  return hdr(back("challenge","Challenge")) + `
+  <h1 class="display">${esc(L.k==="4x4"?"Norwegian 4x4":L.label)}</h1>
+  <p class="small" style="margin:6px 0 14px">${esc(chLabelDay(L.date))}</p>
+  ${body}
+  <div style="margin-top:12px"><label class="chf"><span>Notes</span><input class="soft-in" type="text" data-chf="notes" value="${esc(d.notes||"")}"></label></div>
+  <div class="acts" style="margin-top:14px"><button class="btn" data-a="chSave">Save</button></div>`;
+}
+
+function vChallengeCompare(){
+  const c=chState(), today=chIso(new Date());
+  let planned=0; const end=Math.min(Math.max(chDayNo(today),0),CH_DAYS);
+  for(let n=1;n<=end;n++){ const p=chPlan(chDayIso(n)); planned+=(p.am?1:0)+(p.pm?1:0); }
+  const logged=c.log.length;
+  const byDate=a=>a.slice().sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
+  const rows=[];
+  const add=(label,a,b,d)=>rows.push(`<tr><td style="padding:8px 4px;border-bottom:1px solid #0001">${esc(label)}</td><td style="padding:8px 4px;border-bottom:1px solid #0001">${chFmt(a,d)}</td><td style="padding:8px 4px;border-bottom:1px solid #0001">${chFmt(b,d)}</td><td style="padding:8px 4px;border-bottom:1px solid #0001">${chDelta(a,b,d)}</td></tr>`);
+  const w=byDate(c.weights);
+  if(w.length) add("Body weight, kg",w[0].kg,w[w.length-1].kg,1);
+  const machines=[...new Set(c.log.filter(x=>x.k==="4x4").map(x=>x.machine))];
+  machines.forEach(m=>{
+    const list=byDate(c.log.filter(x=>x.k==="4x4"&&x.machine===m)), name=(CH_MACHINES.find(x=>x[0]===m)||[0,m])[1];
+    const met=e=>{ const iv=e.intervals||[]; let hr=chAvg(iv.map(i=>i.hr)); if(hr==null) hr=chNum(e.hr); return {w:chAvg(iv.map(i=>i.watts)),hr}; };
+    const a=met(list[0]), b=met(list[list.length-1]);
+    if(a.w!=null||b.w!=null) add(`${name}, avg watts`,a.w,b.w,0);
+    add(`${name}, avg heart rate`,a.hr,b.hr,0);
+  });
+  const runs=byDate(c.log.filter(x=>x.k==="run"&&x.minutes));
+  if(runs.length){ const a=runs[0], b=runs[runs.length-1]; add("5 km run, time (min)",a.minutes,b.minutes,1); add("5 km run, avg heart rate",chNum(a.hr),chNum(b.hr),0); }
+  [5,10].forEach(km=>{ const ws=byDate(c.log.filter(x=>x.k==="walk"&&x.km===km&&x.minutes)); if(ws.length) add(`${km} km walk, time (min)`,ws[0].minutes,ws[ws.length-1].minutes,1); });
+  return hdr(back("challenge","Challenge")) + `
+  <h1 class="display">Comparison</h1>
+  <p class="lede">${logged} session${logged===1?"":"s"} logged${planned?`, ${Math.round(100*logged/planned)}% of the ${planned} planned up to today`:""}.</p>
+  ${rows.length?`<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:10px"><tr><th style="text-align:left;padding:6px 4px">Measure</th><th style="text-align:left;padding:6px 4px">First</th><th style="text-align:left;padding:6px 4px">Latest</th><th style="text-align:left;padding:6px 4px">Change</th></tr>${rows.join("")}</table>`:`<div class="empty">Log a few sessions and the comparison fills in.</div>`}`;
+}
+
+function chExport(){
+  const c=chState();
+  const blob=new Blob([JSON.stringify({gymkompis:"challenge",v:1,exported:new Date().toISOString(),challenge:c,profile:S.profile,equip:S.equip,logs:S.logs,saved:S.saved},null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="gymkompis-backup-"+chIso(new Date())+".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+Object.assign(A,{
+  chMachine(v){ ui.chMachine=v; render(); },
+  chStart(){ chStart4x4(); },
+  chOpen(v){ if(chOpenLog(v)) render(); },
+  chSave(){
+    const L=ui.chLog; if(!L) return;
+    const c=chState();
+    const f=k=>{ const el=document.querySelector(`[data-chf="${k}"]`); return el?el.value.trim():""; };
+    const iv=(k,i)=>{ const el=document.querySelector(`[data-chiv="${k}"][data-idx="${i}"]`); return el?chNum(el.value.trim()):null; };
+    const sp=i=>{ const el=document.querySelector(`[data-chiv="speed"][data-idx="${i}"]`); return el?el.value.trim():""; };
+    const entry={id:L.id,date:L.date,day:chDayNo(L.date),slot:L.slot,k:L.k,label:L.label,km:L.km,machine:L.machine,minutes:chNum(f("minutes")),hr:chNum(f("hr")),notes:f("notes")};
+    if(L.k==="4x4"){
+      entry.intervals=[0,1,2,3].map(i=>({hr:iv("hr",i),watts:iv("watts",i),speed:sp(i)}));
+      entry.hr=chAvg(entry.intervals.map(x=>x.hr));
+    }
+    c.log=c.log.filter(x=>x.id!==entry.id); c.log.push(entry);
+    persist(); ui.chLog=null; go("challenge"); toast("Saved");
+  },
+  chWeigh(){
+    const c=chState(), kg=chNum(document.getElementById("ch-kg").value);
+    if(kg==null||kg<30||kg>250){ toast("Enter your weight in kg"); return; }
+    const today=chIso(new Date()), dn=chDayNo(today);
+    if(dn<1||dn>CH_DAYS){ toast("Weigh-ins run from day 1 to day 100"); return; }
+    c.weights=c.weights.filter(x=>x.date!==today); c.weights.push({date:today,day:dn,kg});
+    persist(); render(); toast("Weigh-in saved");
+  },
+  chExport(){ chExport(); },
+  chImportPick(){ const el=document.getElementById("ch-import"); if(el) el.click(); }
+});
+document.addEventListener("change",ev=>{
+  const t=ev.target; if(!t||t.id!=="ch-import"||!t.files||!t.files[0]) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const d=JSON.parse(r.result);
+      if(d.gymkompis!=="challenge"||!d.challenge) throw new Error("That isn't a GymKompis backup");
+      if(!confirm("Replace the data on this phone with this backup?")) return;
+      S.challenge={start:d.challenge.start||CH_START,log:d.challenge.log||[],weights:d.challenge.weights||[]};
+      if(d.profile) S.profile=d.profile;
+      if(d.equip) S.equip=d.equip;
+      if(d.logs) S.logs=d.logs;
+      if(d.saved) S.saved=d.saved;
+      persist(); ui.screen="challenge"; render(); toast("Backup restored");
+    }catch(e){ toast(e.message||"Could not read that file"); }
+  };
+  r.readAsText(t.files[0]); t.value="";
+});
+
 render();
 </script>
 </body>
