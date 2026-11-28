@@ -1417,8 +1417,8 @@ document.addEventListener("input",ev=>{
 document.addEventListener("change",ev=>{ const t=ev.target; if(t.dataset&&t.dataset.i==="ok"){ const [bi,ii]=parseIdx(t.dataset.v); ui.session.blocks[bi].items[ii].ok=t.checked; syncSaved(); }});
 if("serviceWorker" in navigator && location.protocol==="https:"){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 /* ============ ACCOUNT SYNC (Supabase, magic-link sign-in) ============ */
-const SB_URL=null;   // e.g. "https://xxxx.supabase.co" (set once the project exists)
-const SB_KEY=null;   // publishable/anon key (safe in the page; row-level security protects the data)
+const SB_URL="https://vwurrjrkpruzqvglgpdn.supabase.co";
+const SB_KEY="sb_publishable_heSiVFntuOfNqo5JbP3YrA_yWg93grh"; // publishable key (safe in the page; row-level security protects the data)
 const SB={url:SB_URL,key:SB_KEY,ses:null,timer:null,status:"",msg:""};
 function sbOn(){ return !!(SB.url&&SB.key); }
 function sbLoad(){ try{ SB.ses=JSON.parse(localStorage.getItem("gymkompis.auth")||"null"); }catch(e){ SB.ses=null; } }

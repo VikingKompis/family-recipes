@@ -2,7 +2,7 @@
 
 Three apps share this public repo and its GitHub Pages site (https://vikingkompis.github.io/family-recipes/). Read this first in any new session; rewrite it at the end.
 
-_Last updated: 28 Nov 2026_
+_Last updated: 28 Nov 2026
 
 ## Family Recipes (`/`)
 - **What it is:** the family recipe book as an installable phone app (PWA). Moose chef mascot in a Swedish apron.
@@ -24,8 +24,9 @@ _Last updated: 28 Nov 2026_
 - **100-day challenge (branch `challenge-100`, not yet on main):** starts Tue 1 Dec 2026, runs 100 days. Weekly plan in `CH_WEEK`: Mon/Thu 4x4 (pm), Tue/Thu/Sat 5 km run (am, Sat included), Mon/Fri 5 km walk (am), Wed and Sun 10 km walk. Heavy kettlebell Tue pm, full-body kettlebell Sat pm (logged as done, the builder does the detail).
 - **4x4:** pick one of six machines, press start, four 4-minute hard intervals with 3-minute recovery, beeps between. Afterwards a log screen takes average HR, watts (if the machine reports them) and speed or pace per interval.
 - **Comparison:** first vs latest per machine (watts, HR), 5 km run time and HR, 10 km and 5 km walk time, body weight, completion rate.
-- **Data:** `S.challenge` in localStorage on this phone only. Export/Restore backup is a single JSON file (includes saved sessions and kit).
-- **Parked:** Supabase sync with magic-link login (needs Erik's decision and a sign-in); day-by-day history view; weekly weigh-in reminder.
+- **Data:** `S.challenge` in localStorage, synced to Supabase when Erik is signed in (magic link, Settings). Export/Restore backup is still a single JSON file (includes saved sessions and kit).
+- **Sync:** Supabase project `gymkompis` (Europe, free plan). Table `gymkompis_data` with row-level security per user; schema in `gym/supabase.sql` (already run). Auth site URL and redirect set to the GymKompis page. Project URL and publishable key are set in `gym/index.html`. Not yet tested end to end with a real magic link.
+- **Parked:** day-by-day history view; weekly weigh-in reminder.
 - **Open:** Saturday's run and Sunday's walk distances are set in the plan; confirm before day 1.
 
 ## How to deploy
@@ -33,6 +34,6 @@ Push to `main`; GitHub Pages serves it within a minute or two. Each app has its 
 
 ## Next steps
 1. GymKompis: test the challenge flow on a real phone (4x4 timer, log save, comparison, backup export and restore), then merge `challenge-100` to main and bump sw.js if anything else changes.
-2. GymKompis: decide sync (Supabase + magic link vs backup file only) and set up if approved.
+2. GymKompis: test sign-in and sync with the magic link on a phone; check data appears in both devices.
 3. Erik FM: re-check TV streams monthly; drop dead ones.
 4. Recipes: add new recipes as Erik drops them in chat.
