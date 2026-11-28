@@ -1519,6 +1519,7 @@ function chFmt(x,d){ return x==null?"–":(d?x.toFixed(d):String(Math.round(x)))
 function chDelta(a,b,d){ if(a==null||b==null) return "–"; const x=b-a; return (x>0?"+":"")+(d?x.toFixed(d):String(Math.round(x))); }
 function chEntry(id){ return chState().log.find(x=>x.id===id)||null; }
 
+function chMmss(m){ const t=Math.round(m*60); return `${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`; }
 function chStart4x4(practice){
   const today=chIso(new Date()), it=chPlan(today).pm;
   if(!practice&&(!it||it.k!=="4x4")){ toast("Today's 4x4 isn't on the plan"); return; }
@@ -1541,7 +1542,7 @@ function chOpenLog(slot,iso){
   if(it.k==="4x4"&&!machine){ toast("Pick the machine first"); return false; }
   const iv=[0,1,2,3].map(i=>{ const x=(e&&e.intervals&&e.intervals[i])||{}; return {hr:x.hr==null?"":String(x.hr),watts:x.watts==null?"":String(x.watts),speed:x.speed==null?"":String(x.speed)}; });
   ui.chLog={id:iso+slot,date:iso,slot,k:it.k,label:it.label,machine,km:it.km||null,
-    draft:{minutes:e&&e.minutes!=null?String(e.minutes):"",hr:e&&e.hr!=null?String(e.hr):"",notes:(e&&e.notes)||"",iv}};
+    draft:{minutes:e&&e.minutes!=null?String(Math.floor(Math.round(e.minutes*60)/60)):"",secs:e&&e.minutes!=null?String(Math.round(e.minutes*60)%60):"",hr:e&&e.hr!=null?String(e.hr):"",kcal:e&&e.kcal!=null?String(e.kcal):"",notes:(e&&e.notes)||"",iv}};
   ui.screen="challengeLog";
   return true;
 }
@@ -1552,7 +1553,7 @@ function vChallenge(){
   const status = inOrient?`Orientation. Full challenge starts ${chLabelDay(c.start)}`:dn<1?`Starts ${chLabelDay(c.start)}`:dn>CH_DAYS?"Challenge complete":`Day ${dn} of ${CH_DAYS}`;
   const items=["am","pm"].filter(s=>plan[s]).map(s=>{
     const it=plan[s], e=chEntry(today+s);
-    const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${e.minutes} min`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
+    const info=`<span class="tag">${s==="am"?"Morning":"Evening"}</span><h3 class="ch-h">${esc(it.label)}</h3><p class="small">${e?"Logged"+(e.minutes?`, ${chMmss(e.minutes)}`:"")+(e.kcal?`, ${e.kcal} kcal`:"")+(e.hr?`, ${e.hr} bpm`:""):"Not logged yet"}</p>`;
     if(it.k==="4x4") return `<div class="row" style="display:block;cursor:default">${info}
       <div class="acts" style="flex-wrap:wrap">${CH_MACHINES.map(([k,n])=>`<button class="mini${ui.chMachine===k?" on":""}" data-a="chMachine" data-v="${k}" aria-pressed="${ui.chMachine===k}">${n}</button>`).join("")}</div>
       <div class="acts"><button class="btn" data-a="chStart">Start 4x4 timer</button><button class="mini" data-a="chOpen" data-v="${s}">Log numbers</button></div></div>`;
@@ -1598,12 +1599,13 @@ function vChallengeLog(){
           ${field("x",mm&&mm[0]==="treadmill"?"Speed, km/h":"Speed or pace",v.speed,`data-chiv="speed" data-idx="${i}"`).replace(' data-chf="x"','')}
         </div></div></div>`).join("");
   } else {
-    body=`<p class="lede">${esc(L.label)}</p><div class="chgrid">${field("minutes","Time, minutes",d.minutes)}${field("hr","Average heart rate",d.hr)}</div>`;
+    body=`<p class="lede">${esc(L.label)}</p><div class="chgrid">${field("minutes","Minutes",d.minutes)}${field("seconds","Seconds",d.secs)}${field("hr","Average heart rate",d.hr)}${field("kcal","Calories, from watch",d.kcal)}</div>`;
   }
   return hdr(back("challenge","Challenge")) + `
   <h1 class="display">${esc(L.k==="4x4"?"Norwegian 4x4":L.label)}</h1>
   <p class="small" style="margin:6px 0 14px">${esc(chLabelDay(L.date))}</p>
   ${body}
+  ${L.k==="4x4"?`<div class="chgrid" style="margin-top:12px">${field("kcal","Calories, from watch",d.kcal)}</div>`:""}
   <div style="margin-top:12px"><label class="chf"><span>Notes</span><input class="soft-in" type="text" data-chf="notes" value="${esc(d.notes||"")}"></label></div>
   <div class="acts" style="margin-top:14px"><button class="btn" data-a="chSave">Save</button></div>`;
 }
@@ -1653,7 +1655,9 @@ Object.assign(A,{
     const f=k=>{ const el=document.querySelector(`[data-chf="${k}"]`); return el?el.value.trim():""; };
     const iv=(k,i)=>{ const el=document.querySelector(`[data-chiv="${k}"][data-idx="${i}"]`); return el?chNum(el.value.trim()):null; };
     const sp=i=>{ const el=document.querySelector(`[data-chiv="speed"][data-idx="${i}"]`); return el?el.value.trim():""; };
-    const entry={id:L.id,date:L.date,day:chDayNo(L.date),slot:L.slot,k:L.k,label:L.label,km:L.km,machine:L.machine,minutes:chNum(f("minutes")),hr:chNum(f("hr")),notes:f("notes")};
+    const mins=chNum(f("minutes")), secs=chNum(f("seconds"));
+    const total=(mins==null&&secs==null)?null:Math.round(((mins||0)*60+(secs||0))*100)/100/60;
+    const entry={id:L.id,date:L.date,day:chDayNo(L.date),slot:L.slot,k:L.k,label:L.label,km:L.km,machine:L.machine,minutes:total,hr:chNum(f("hr")),kcal:chNum(f("kcal")),notes:f("notes")};
     if(L.k==="4x4"){
       entry.intervals=[0,1,2,3].map(i=>({hr:iv("hr",i),watts:iv("watts",i),speed:sp(i)}));
       entry.hr=chAvg(entry.intervals.map(x=>x.hr));
