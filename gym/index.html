@@ -1224,7 +1224,7 @@ function vItem(s,b,bi,it,ii){
     ${open&&!ui.edit?`<div class="exr-d">
       <p class="cue">${esc(e.cue)}</p>
       ${log?`<div class="log"><span>Today</span><input type="number" class="soft-in" inputmode="decimal" placeholder="kg" value="${esc(it.kg!=null?it.kg:defaultKg(e,s))}" data-i="kg" data-v="${key}" aria-label="Kilograms used"><span>kg</span><label><input type="checkbox" data-i="ok" data-v="${key}" ${it.ok?"checked":""}>Hit all reps</label></div>`:""}
-      ${!circuit?setCtl(it,e,key):""}
+      ${!circuit?`${it.sets>0?`<div class="step" style="margin-bottom:8px">${e.unit==="s"?"":`<button data-a="tAdj" data-v="${key}|work|-30" aria-label="Less work time">−</button><span>Work ${fmtRest(it.setSecs||SET_SECS)}</span><button data-a="tAdj" data-v="${key}|work|30" aria-label="More work time">+</button>`}<button data-a="tAdj" data-v="${key}|rest|-30" aria-label="Less rest">−</button><span>Rest ${fmtRest(it.rest)}</span><button data-a="tAdj" data-v="${key}|rest|30" aria-label="More rest">+</button></div>`:""}${setCtl(it,e,key)}`:""}
       <div class="acts"><a class="mini" href="${ytUrl(e)}" target="_blank" rel="noopener">${svg("play")}Watch how</a><button class="mini" data-a="swap" data-v="${key}">${svg("swap")}Swap</button></div>
     </div>`:""}
   </div>`;
@@ -1357,7 +1357,7 @@ const A = {
     // Start: a timed work window for the set, then the rest timer, then it's ready for the next Start.
     const [bi,ii]=parseIdx(v), it=ui.session.blocks[bi].items[ii], e=EXM[it.id], n=(it.done||0)+1;
     tAudio();
-    const ph=[{kind:"work",phase:"Work",dur:SET_SECS,name:e.name,sub:`Set ${n} of ${it.sets}`,after:()=>{ it.done=Math.min(it.sets,n); syncSaved(); }}];
+    const ph=[{kind:"work",phase:"Work",dur:it.setSecs||SET_SECS,name:e.name,sub:`Set ${n} of ${it.sets}`,after:()=>{ it.done=Math.min(it.sets,n); syncSaved(); }}];
     if(n<it.sets) ph.push({kind:"rest",phase:"Rest",dur:it.rest,name:e.name,sub:`Next: set ${n+1} of ${it.sets}`});
     ph.doneMsg = n<it.sets?`Tap Start set ${n+1} when you're ready.`:`All ${it.sets} sets done.`;
     tStart(e.name,ph);
@@ -1369,6 +1369,14 @@ const A = {
     if(n<it.sets) ph.push({kind:"rest",phase:"Rest",dur:it.rest,name:e.name,sub:`Next: set ${n+1} of ${it.sets}`});
     ph.doneMsg = n<it.sets?`Time for set ${n+1} of ${it.sets}.`:`All ${it.sets} sets done.`;
     tStart(e.name,ph);
+  },
+  tAdj(v){
+    // v = "bi:ii|work|+30" or "bi:ii|rest|-30": adjust one set's work window or rest, in 30 s steps, 30 s to 3 min
+    const [k,f,d]=v.split("|"), [bi,ii]=parseIdx(k), it=ui.session.blocks[bi].items[ii];
+    const cur=f==="work"?(it.setSecs||SET_SECS):(it.rest||0);
+    const nv=Math.min(180,Math.max(30,Math.round(cur/30)*30+ +d));
+    if(f==="work") it.setSecs=nv; else it.rest=nv;
+    recalc(ui.session); syncSaved(); render();
   },
   setReset(v){ const [bi,ii]=parseIdx(v); ui.session.blocks[bi].items[ii].done=0; syncSaved(); render(); },
   openEx(v){ ui.open=ui.open===v?null:v; render(); },
