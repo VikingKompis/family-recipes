@@ -899,8 +899,10 @@ function kbFor(e,kbs){
   if(!kbs.length) return null;
   const heavy=["hinge","squat","carry"].includes(e.pattern)||SWINGY.test(e.id);
   const light=["vpush","biceps","triceps","lat","traps","core","mob"].includes(e.pattern)||e.id==="kb-tgu";
-  const i = heavy?Math.floor((kbs.length-1)*0.75):light?Math.floor((kbs.length-1)*0.25):Math.floor((kbs.length-1)*0.5);
-  return kbs[i];
+  const top=kbs[kbs.length-1];            // heaviest bell in the kit = your max
+  if(heavy) return top;                    // hinges, squats and carries use the max bell
+  if(light) return kbs[Math.floor((kbs.length-1)*0.25)];
+  return kbs.reduce((best,k)=>Math.abs(k-top*0.5)<Math.abs(best-top*0.5)?k:best);
 }
 function nextKg(e,kg,kbs){
   if(e.equip.includes("kb")||e.equip.includes("kb2")){ const up=kbs.find(k=>k>kg); return up||kg; }
