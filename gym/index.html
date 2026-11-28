@@ -980,13 +980,14 @@ function back(to,label){ return `<button class="nav" data-a="go" data-v="${to}">
 function greet(){ const h=new Date().getHours(); return h<12?"Morning":h<18?"Afternoon":"Evening"; }
 function eqName(q){ return q==="kb2"?"2 kettlebells":(EQUIP.find(x=>x[0]===q)||[0,q])[1]; }
 
+const SET_SECS=40; // length of the timed work window for one set
 function holdSecs(it){ const m=String(it.reps).match(/(\d+)\s*(?:–\s*(\d+))?\s*s/); return m?+(m[2]||m[1]):0; }
 function setCtl(it,e,key){
   const done=it.done||0;
   if(done>=it.sets) return `<div class="log" style="color:var(--acc);font-weight:700">All ${it.sets} sets done <button class="mini" data-a="setReset" data-v="${key}">Reset</button></div>`;
   const hold=e.unit==="s"?holdSecs(it):0;
-  const label = hold ? `Start timer, set ${done+1}: ${hold} s hold` : (done+1<it.sets ? `Set ${done+1} done, rest ${fmtRest(it.rest)}` : `Last set done`);
-  return `<button class="tbtn" style="width:100%;margin:0 0 12px" data-a="${hold?"timerHold":"setDone"}" data-v="${key}">${svg(hold?"play":"timer")}${label}</button>`;
+  const label = hold ? `Start timer, set ${done+1}: ${hold} s hold` : `Start set ${done+1} of ${it.sets}`;
+  return `<button class="tbtn" style="width:100%;margin:0 0 12px" data-a="${hold?"timerHold":"setStart"}" data-v="${key}">${svg(hold?"play":"timer")}${label}</button>`;
 }
 
 /* ============ TIMER ============ */
@@ -1350,6 +1351,15 @@ const A = {
     tAudio();
     const ph=[{kind:"rest",phase:"Rest",dur:it.rest,name:e.name,sub:`Next: set ${it.done+1} of ${it.sets}`,meta:`Set ${it.done} of ${it.sets} done`}];
     ph.doneMsg=`Time for set ${it.done+1} of ${it.sets}.`;
+    tStart(e.name,ph);
+  },
+  setStart(v){
+    // Start: a timed work window for the set, then the rest timer, then it's ready for the next Start.
+    const [bi,ii]=parseIdx(v), it=ui.session.blocks[bi].items[ii], e=EXM[it.id], n=(it.done||0)+1;
+    tAudio();
+    const ph=[{kind:"work",phase:"Work",dur:SET_SECS,name:e.name,sub:`Set ${n} of ${it.sets}`,after:()=>{ it.done=Math.min(it.sets,n); syncSaved(); }}];
+    if(n<it.sets) ph.push({kind:"rest",phase:"Rest",dur:it.rest,name:e.name,sub:`Next: set ${n+1} of ${it.sets}`});
+    ph.doneMsg = n<it.sets?`Tap Start set ${n+1} when you're ready.`:`All ${it.sets} sets done.`;
     tStart(e.name,ph);
   },
   timerHold(v){
